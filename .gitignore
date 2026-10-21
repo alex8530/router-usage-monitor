@@ -1,0 +1,11 @@
+# Router login
+config.json
+
+# Collected usage data (device names and MAC addresses)
+usage.json
+usage.json.tmp
+
+# Raw router responses
+debug/
+
+__pycache__/

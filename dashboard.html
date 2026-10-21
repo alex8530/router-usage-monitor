@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>استهلاك الإنترنت</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1d2330; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #0e7490; --good: #16a34a; --warn: #d97706; --track: #eef1f4;
+    --c1: #2563eb; --c2: #0d9488; --c3: #d97706; --c4: #db2777; --c5: #7c3aed; --c6: #65a30d; --c7: #dc2626; --c8: #9ca3af;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1218; --card: #171b23; --text: #e6e8ee; --muted: #9aa3b2; --line: #262c38;
+      --accent: #22d3ee; --good: #4ade80; --warn: #fbbf24; --track: #222834;
+      --c1: #60a5fa; --c2: #2dd4bf; --c3: #fbbf24; --c4: #f472b6; --c5: #a78bfa; --c6: #a3e635; --c7: #f87171; --c8: #6b7280;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 "Segoe UI", Tahoma, system-ui, sans-serif; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 16px 40px; }
+  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  h1 { font-size: 22px; margin: 0; }
+  .status { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--good); }
+  .dot.stale { background: var(--warn); }
+  .num { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .kpi .label { color: var(--muted); font-size: 13px; }
+  .kpi .value { font-size: 24px; font-weight: 650; margin-top: 2px; }
+  @media (max-width: 720px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 16px; margin: 0 0 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .card h2 small { color: var(--muted); font-weight: 400; font-size: 13px; }
+
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+  .tabs button { border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 6px 14px;
+                 border-radius: 999px; cursor: pointer; font: inherit; font-size: 14px; }
+  .tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  @media (prefers-color-scheme: dark) { .tabs button.on { color: #06222a; } }
+
+  #chart { width: 100%; height: 240px; display: block; }
+  #chart .bar:hover { opacity: .8; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+  #tip { position: fixed; pointer-events: none; background: var(--text); color: var(--bg); padding: 8px 10px;
+         border-radius: 8px; font-size: 13px; display: none; z-index: 10; min-width: 160px; }
+  #tip div { display: flex; justify-content: space-between; gap: 12px; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: start; color: var(--muted); font-weight: 500; font-size: 13px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  .dev { display: flex; align-items: center; gap: 8px; }
+  .dev .name { font-weight: 600; }
+  .dev .sub { color: var(--muted); font-size: 12px; }
+  .edit { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 2px 4px; }
+  .edit:hover { color: var(--accent); }
+  .share { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+  .track { flex: 1; height: 8px; background: var(--track); border-radius: 4px; overflow: hidden; }
+  .fill { height: 100%; border-radius: 4px; }
+  .muted { color: var(--muted); }
+  .live { color: var(--good); font-weight: 600; }
+  .empty { text-align: center; color: var(--muted); padding: 30px 0; }
+  @media (max-width: 720px) { .hide-sm { display: none; } td, th { padding: 8px 4px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>استهلاك الإنترنت</h1>
+    <div class="status"><span class="dot" id="dot"></span><span id="updated">جارٍ التحميل…</span></div>
+  </header>
+
+  <div class="kpis">
+    <div class="kpi"><div class="label">اليوم</div><div class="value num" id="kToday">—</div></div>
+    <div class="kpi"><div class="label">هذا الشهر</div><div class="value num" id="kMonth">—</div></div>
+    <div class="kpi"><div class="label">السرعة الآن</div><div class="value num" id="kSpeed">—</div></div>
+    <div class="kpi"><div class="label">أجهزة تستخدم الإنترنت الآن</div><div class="value num" id="kActive">—</div></div>
+  </div>
+
+  <div class="tabs" id="tabs">
+    <button data-r="today" class="on">اليوم</button>
+    <button data-r="yesterday">أمس</button>
+    <button data-r="7">آخر 7 أيام</button>
+    <button data-r="month">هذا الشهر</button>
+    <button data-r="30">آخر 30 يوم</button>
+  </div>
+
+  <div class="card">
+    <h2><span id="chartTitle">الاستهلاك</span><small id="chartTotal"></small></h2>
+    <svg id="chart" role="img"></svg>
+    <div class="legend" id="legend"></div>
+  </div>
+
+  <div class="card">
+    <h2><span>الأجهزة</span><small>اضغط ✎ لتسمية الجهاز</small></h2>
+    <table>
+      <thead><tr>
+        <th>الجهاز</th><th>الاستهلاك</th><th>النسبة</th><th>الآن</th><th class="hide-sm">آخر نشاط</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</div>
+<div id="tip"></div>
+
+<script>
+const COLORS = ["--c1","--c2","--c3","--c4","--c5","--c6","--c7"];
+const OTHER = "--c8";
+const TOP = COLORS.length;
+let data = null, range = "today";
+try { range = localStorage.getItem("range") || "today"; } catch (e) {}
+
+const $ = id => document.getElementById(id);
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function human(n) {
+  const u = ["B","KB","MB","GB","TB"]; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i === 0 ? n.toFixed(0) : n.toFixed(n < 10 ? 2 : 1)) + " " + u[i];
+}
+function speed(bps) {
+  if (!bps) return "0";
+  const bits = bps * 8;
+  if (bits >= 1e6) return (bits / 1e6).toFixed(1) + " Mbps";
+  return (bits / 1e3).toFixed(0) + " Kbps";
+}
+const pad = n => String(n).padStart(2, "0");
+const dkey = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+function devName(mac) {
+  const d = data.devices[mac] || {};
+  return d.label || d.name || d.ip || mac;
+}
+function ago(iso) {
+  if (!iso) return "—";
+  const s = (new Date(data.now) - new Date(iso)) / 1000;
+  if (s < 120) return "الآن";
+  if (s < 3600) return `قبل ${Math.round(s/60)} دقيقة`;
+  if (s < 86400) return `قبل ${Math.round(s/3600)} ساعة`;
+  return `قبل ${Math.round(s/86400)} يوم`;
+}
+
+// Buckets for the chosen range: [{key, label, values: {mac: bytes}}]
+function buckets() {
+  const now = new Date(data.now);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (range === "today" || range === "yesterday") {
+    const day = range === "today" ? today : addDays(today, -1);
+    const out = [];
+    for (let h = 0; h < 24; h++) {
+      const k = `${dkey(day)}T${pad(h)}`;
+      out.push({ key: k, label: pad(h), tip: `${dkey(day)}  ${pad(h)}:00`, values: data.hours[k] || {} });
+    }
+    // Hourly data only exists since the dashboard update; fall back to the daily total
+    const sumH = out.reduce((s, b) => s + Object.values(b.values).reduce((a, x) => a + x, 0), 0);
+    const daily = data.days[dkey(day)] || {};
+    if (!sumH && Object.keys(daily).length) return { list: out, totals: daily, hourly: true, noHourly: true };
+    return { list: out, hourly: true };
+  }
+  let start, n;
+  if (range === "month") { start = new Date(today.getFullYear(), today.getMonth(), 1); n = today.getDate(); }
+  else { n = +range; start = addDays(today, -(n - 1)); }
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const d = addDays(start, i), k = dkey(d);
+    out.push({ key: k, label: String(d.getDate()), tip: k, values: data.days[k] || {} });
+  }
+  return { list: out, hourly: false };
+}
+
+function sumBy(list) {
+  const t = {};
+  for (const b of list) for (const [m, v] of Object.entries(b.values)) t[m] = (t[m] || 0) + v;
+  return t;
+}
+
+function render() {
+  if (!data) return;
+  const now = new Date(data.now);
+  const todayKey = dkey(now), monthKey = todayKey.slice(0, 7);
+
+  // KPIs
+  const todayTotal = Object.values(data.days[todayKey] || {}).reduce((a, b) => a + b, 0);
+  let monthTotal = 0;
+  for (const [k, v] of Object.entries(data.days)) if (k.startsWith(monthKey)) monthTotal += Object.values(v).reduce((a, b) => a + b, 0);
+  const live = (data.live && data.live.bps) || {};
+  const liveFresh = data.live && data.live.ts && (now / 1000 - data.live.ts) < data.interval * 3;
+  const liveVals = liveFresh ? live : {};
+  $("kToday").textContent = human(todayTotal);
+  $("kMonth").textContent = human(monthTotal);
+  $("kSpeed").textContent = speed(Object.values(liveVals).reduce((a, b) => a + b, 0));
+  $("kActive").textContent = Object.values(liveVals).filter(v => v > 1024).length;
+
+  // Status
+  const stale = !liveFresh;
+  $("dot").classList.toggle("stale", stale);
+  $("updated").textContent = data.live && data.live.ts
+    ? (stale ? "المراقبة متوقفة · آخر قراءة " : "آخر قراءة ") + new Date(data.live.ts * 1000).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"})
+    : "لا توجد قراءات بعد";
+
+  // Range data
+  const B = buckets();
+  const totals = B.totals || sumBy(B.list);
+  const order = Object.keys(totals).filter(m => totals[m] > 0).sort((a, b) => totals[b] - totals[a]);
+  const colorOf = {};
+  order.forEach((m, i) => colorOf[m] = i < TOP ? COLORS[i] : OTHER);
+  const rangeTotal = order.reduce((s, m) => s + totals[m], 0);
+
+  const titles = { today: "اليوم حسب الساعة", yesterday: "أمس حسب الساعة", "7": "آخر 7 أيام", month: "هذا الشهر حسب اليوم", "30": "آخر 30 يوم" };
+  $("chartTitle").textContent = titles[range];
+  $("chartTotal").innerHTML = `المجموع: <span class="num">${human(rangeTotal)}</span>`;
+
+  drawChart(B, order, colorOf);
+
+  // Legend
+  const leg = order.slice(0, TOP).map(m => `<span><i class="sw" style="background:var(${colorOf[m]})"></i>${esc(devName(m))}</span>`);
+  if (order.length > TOP) leg.push(`<span><i class="sw" style="background:var(${OTHER})"></i>أجهزة أخرى</span>`);
+  $("legend").innerHTML = B.noHourly ? `<span>التوزيع حسب الساعة يبدأ من الآن. المجموع أدناه من سجل اليوم.</span>` : leg.join("");
+
+  // Table: devices with usage in range first, then the rest
+  const all = Object.keys(data.devices);
+  all.sort((a, b) => (totals[b] || 0) - (totals[a] || 0) || devName(a).localeCompare(devName(b)));
+  const max = Math.max(1, ...order.map(m => totals[m]));
+  $("rows").innerHTML = all.length ? all.map(m => {
+    const d = data.devices[m], v = totals[m] || 0, pct = rangeTotal ? v / rangeTotal * 100 : 0;
+    const sw = colorOf[m] ? `background:var(${colorOf[m]})` : "background:var(--track)";
+    const sp = liveVals[m] || 0;
+    const sub = [d.label && d.name ? d.name : "", d.ip, m].filter(Boolean).join(" · ");
+    return `<tr>
+      <td><div class="dev"><i class="sw" style="${sw}"></i><div>
+        <div class="name">${esc(devName(m))} <button class="edit" data-mac="${esc(m)}" title="تسمية">✎</button></div>
+        <div class="sub num">${esc(sub)}</div></div></div></td>
+      <td class="num">${v ? human(v) : '<span class="muted">0</span>'}</td>
+      <td><div class="share"><div class="track"><div class="fill" style="width:${(v / max * 100).toFixed(1)}%;${sw}"></div></div>
+        <span class="num muted">${pct ? pct.toFixed(pct < 1 ? 1 : 0) + "%" : ""}</span></div></td>
+      <td class="num ${sp > 1024 ? "live" : "muted"}">${sp > 1024 ? speed(sp) : "—"}</td>
+      <td class="hide-sm muted">${ago(d.seen)}</td>
+    </tr>`;
+  }).join("") : `<tr><td colspan="5" class="empty">لا توجد أجهزة بعد. شغّل run.bat وانتظر دقيقة.</td></tr>`;
+}
+
+function drawChart(B, order, colorOf) {
+  const svg = $("chart");
+  const W = svg.clientWidth || 800, H = 240, padL = 8, padR = 56, padT = 10, padB = 24;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const list = B.list;
+  const stacks = list.map(b => {
+    let top = 0, other = 0; const parts = [];
+    for (const m of order) {
+      const v = b.values[m] || 0; if (!v) continue;
+      if (colorOf[m] === OTHER) { other += v; continue; }
+      parts.push({ m, v, c: colorOf[m] });
+    }
+    if (other) parts.push({ m: null, v: other, c: OTHER });
+    for (const p of parts) top += p.v;
+    return { b, parts, total: top };
+  });
+  const maxV = Math.max(1, ...stacks.map(s => s.total));
+  const nice = niceMax(maxV);
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const slot = plotW / list.length, bw = Math.max(2, Math.min(28, slot * 0.7));
+  let g = "";
+  // Grid (axis labels on the left because the page is RTL but time runs left to right)
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + plotH - plotH * i / 4;
+    g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="${css("--line")}" />`;
+    g += `<text x="${W - padR + 6}" y="${y + 4}" font-size="11" fill="${css("--muted")}" direction="ltr">${i ? human(nice * i / 4) : "0"}</text>`;
+  }
+  const every = list.length > 16 ? Math.ceil(list.length / 12) : 1;
+  stacks.forEach((s, i) => {
+    const x = padL + slot * i + (slot - bw) / 2;
+    let y = padT + plotH;
+    for (const p of s.parts) {
+      const h = plotH * p.v / nice;
+      y -= h;
+      g += `<rect x="${x}" y="${y}" width="${bw}" height="${Math.max(h, 0.5)}" fill="${css(p.c)}" />`;
+    }
+    g += `<rect class="bar" data-i="${i}" x="${padL + slot * i}" y="${padT}" width="${slot}" height="${plotH}" fill="transparent" />`;
+    if (i % every === 0)
+      g += `<text x="${padL + slot * i + slot / 2}" y="${H - 6}" font-size="11" text-anchor="middle" fill="${css("--muted")}">${s.b.label}</text>`;
+  });
+  svg.innerHTML = g;
+
+  const tip = $("tip");
+  svg.querySelectorAll(".bar").forEach(r => {
+    r.addEventListener("mousemove", e => {
+      const s = stacks[+r.dataset.i];
+      let h = `<div><b>${s.b.tip}</b><b class="num">${human(s.total)}</b></div>`;
+      for (const p of s.parts) h += `<div><span>${esc(p.m ? devName(p.m) : "أجهزة أخرى")}</span><span class="num">${human(p.v)}</span></div>`;
+      tip.innerHTML = h; tip.style.display = "block";
+      const tw = tip.offsetWidth;
+      tip.style.left = Math.min(window.innerWidth - tw - 8, e.clientX + 12) + "px";
+      tip.style.top = (e.clientY + 12) + "px";
+    });
+    r.addEventListener("mouseleave", () => tip.style.display = "none");
+  });
+}
+
+function niceMax(v) {
+  const p = Math.pow(1024, Math.floor(Math.log(v) / Math.log(1024)));
+  const x = v / p;
+  const step = [1, 2, 4, 5, 8, 10, 20, 25, 40, 50, 80, 100, 200, 250, 400, 500, 800, 1000, 1024].find(s => s >= x) || 1024;
+  return step * p;
+}
+
+async function load() {
+  if (location.protocol === "file:") {
+    // Opened by double-clicking the file: the data only comes through the script's server
+    $("updated").innerHTML = 'افتح الصفحة من <a href="http://localhost:8080" style="color:var(--accent)">http://localhost:8080</a> وتأكد أن run.bat شغال';
+    $("dot").classList.add("stale");
+    return;
+  }
+  try {
+    const r = await fetch("/api/data", { cache: "no-store" });
+    data = await r.json();
+    render();
+  } catch (e) {
+    $("updated").textContent = "تعذّر الاتصال بالسكربت. تأكد أن run.bat شغال.";
+    $("dot").classList.add("stale");
+  }
+}
+
+$("tabs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  range = b.dataset.r;
+  try { localStorage.setItem("range", range); } catch (e) {}
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  render();
+});
+document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x.dataset.r === range));
+
+$("rows").addEventListener("click", async e => {
+  const b = e.target.closest(".edit"); if (!b) return;
+  const mac = b.dataset.mac, d = data.devices[mac] || {};
+  const label = prompt(`اسم الجهاز (${d.ip || mac})\nاتركه فارغاً لإرجاع الاسم الأصلي:`, d.label || d.name || "");
+  if (label === null) return;
+  await fetch("/api/label", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mac, label }) });
+  load();
+});
+
+window.addEventListener("resize", () => render());
+load();
+setInterval(load, 10000);
+</script>
+</body>
+</html>
