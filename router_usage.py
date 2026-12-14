@@ -580,6 +580,8 @@ def run(interval, port, open_browser=False):
         except RouterHTTPError as e:
             router.dump_trace()
             print(f"[{now:%H:%M}] {e}. Saved details to debug/trace.txt")
+            # A /cgi 404 while the router is booting must not lock us into the old-firmware pages
+            router.mode = "cgi"
         except (urllib.error.URLError, OSError) as e:
             print(f"[{now:%H:%M}] Cannot reach the router: {e}")
         time.sleep(interval)
