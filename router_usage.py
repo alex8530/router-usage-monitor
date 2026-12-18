@@ -413,6 +413,59 @@ def record(state, stats, names, now):
         del hours[k]
 
 
+# ---------------------------------------------------------------- merging
+
+# Devices that get a new random MAC on every restart. All MACs the router reports
+# under one of these names are shown as a single device. Case doesn't matter.
+# Only the displayed totals are merged; usage.json keeps every MAC separately.
+MERGE_NAMES = {"KolakTek"}
+
+
+def merge_group(devices, mac):
+    """Return every MAC shown together with this one (itself included)."""
+    wanted = {n.strip().casefold() for n in MERGE_NAMES}
+    name = (devices.get(mac, {}).get("name") or "").strip().casefold()
+    if name not in wanted:
+        return [mac]
+    return [m for m, d in devices.items() if (d.get("name") or "").strip().casefold() == name]
+
+
+def merged(state):
+    """Return a copy of the state for display, with MERGE_NAMES devices combined."""
+    devices = state.get("devices", {})
+    target, out_devices = {}, {}
+    for mac in devices:
+        if mac in target:
+            continue
+        group = merge_group(devices, mac)
+        # The most recently active MAC stands for the whole group
+        main = max(group, key=lambda m: devices[m].get("seen", ""))
+        dev = dict(devices[main])
+        label = dev.get("label") or next((devices[m]["label"] for m in group if devices[m].get("label")), None)
+        if label:
+            dev["label"] = label
+        out_devices[main] = dev
+        for m in group:
+            target[m] = main
+
+    def combine(values):
+        out = {}
+        for m, v in values.items():
+            key = target.get(m, m)
+            out[key] = out.get(key, 0) + v
+        return out
+
+    live = dict(state.get("live", {}))
+    live["bps"] = combine(live.get("bps", {}))
+    return {
+        **state,
+        "devices": out_devices,
+        "days": {k: combine(v) for k, v in state.get("days", {}).items()},
+        "hours": {k: combine(v) for k, v in state.get("hours", {}).items()},
+        "live": live,
+    }
+
+
 # ---------------------------------------------------------------- output
 
 def human(n):
@@ -424,7 +477,7 @@ def human(n):
 
 
 def report(days=1, month=False):
-    state = load()
+    state = merged(load())
     today = dt.date.today()
     if month:
         keys = [d for d in state["days"] if d.startswith(today.strftime("%Y-%m"))]
@@ -476,7 +529,7 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
                 self._send(200, f.read(), "text/html; charset=utf-8")
         elif path == "/api/data":
             with STATE_LOCK:
-                state = load()
+                state = merged(load())
             payload = {
                 "devices": state.get("devices", {}),
                 "days": state.get("days", {}),
@@ -503,10 +556,11 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
             state = load()
             if mac not in state["devices"]:
                 return self._send(404, "unknown device", "text/plain")
-            if label:
-                state["devices"][mac]["label"] = label
-            else:
-                state["devices"][mac].pop("label", None)
+            for m in merge_group(state["devices"], mac):
+                if label:
+                    state["devices"][m]["label"] = label
+                else:
+                    state["devices"][m].pop("label", None)
             save(state)
         self._send(200, "{}", "application/json")
 
