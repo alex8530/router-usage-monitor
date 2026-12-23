@@ -351,7 +351,7 @@ def read_router(router):
 # ---------------------------------------------------------------- bandwidth limit
 
 ROUTER_LOCK = threading.Lock()  # the router allows one admin session at a time
-BW_OIDS = ["QOS_CFG", "QOS", "QOS_GLOBAL_CFG", "QOS_BW_CFG", "BW_CTRL_CFG", "BANDWIDTH_CTRL_CFG"]
+BW_OIDS = ["TC", "QOS_CFG", "QOS", "QOS_GLOBAL_CFG", "QOS_BW_CFG", "BW_CTRL_CFG", "BANDWIDTH_CTRL_CFG"]
 
 
 def _bw_keys(entry):
