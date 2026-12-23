@@ -24,6 +24,10 @@ Uses only the Python standard library.
 
 The dashboard is at <http://localhost:8080>. Other devices on the same network can open it at `http://<this-computer's-IP>:8080`.
 
+## Speed limit
+
+The dashboard has a **Speed limit** box (1 to 5 Mbps, or no limit). Choosing a value logs in to the router and sets the total upload and download bandwidth in Bandwidth Control to that value. Close the router's admin page in the browser first, since it allows one admin at a time.
+
 ## How it works
 
 - Newer WR841N firmware serves data through the `/cgi` API used by its web UI (`STAT_ENTRY` for traffic, `LAN_HOST_ENTRY` for device names). Older firmware with `*Rpm.htm` pages is used as a fallback.

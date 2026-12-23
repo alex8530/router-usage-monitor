@@ -100,6 +100,19 @@
   </div>
 
   <div class="card">
+    <h2><span>حد السرعة للشبكة</span><small id="bwState"></small></h2>
+    <div class="tabs" id="bw" style="margin:0">
+      <button data-v="1"><span class="num">1</span> ميجا</button>
+      <button data-v="2"><span class="num">2</span> ميجا</button>
+      <button data-v="3"><span class="num">3</span> ميجا</button>
+      <button data-v="4"><span class="num">4</span> ميجا</button>
+      <button data-v="5"><span class="num">5</span> ميجا</button>
+      <button data-v="0">بدون حد</button>
+    </div>
+    <div class="muted" id="bwMsg" style="font-size:13px;margin-top:10px">نفس السرعة للتحميل والرفع، لكل الأجهزة مع بعض.</div>
+  </div>
+
+  <div class="card">
     <h2><span>الأجهزة</span><small>اضغط ✎ لتسمية الجهاز</small></h2>
     <table>
       <thead><tr>
@@ -206,6 +219,11 @@ function render() {
   $("updated").textContent = data.live && data.live.ts
     ? (stale ? "المراقبة متوقفة · آخر قراءة " : "آخر قراءة ") + new Date(data.live.ts * 1000).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"})
     : "لا توجد قراءات بعد";
+
+  // Bandwidth limit
+  const bw = data.bandwidth;
+  document.querySelectorAll("#bw button").forEach(x => x.classList.toggle("on", bw != null && String(bw) === x.dataset.v));
+  $("bwState").innerHTML = bw == null ? "لم يُضبط من اللوحة" : bw ? `الحالي: <span class="num">${bw}</span> ميجا` : "الحالي: بدون حد";
 
   // Range data
   const B = buckets();
@@ -344,6 +362,24 @@ $("rows").addEventListener("click", async e => {
   const label = prompt(`اسم الجهاز (${d.ip || mac})\nاتركه فارغاً لإرجاع الاسم الأصلي:`, d.label || d.name || "");
   if (label === null) return;
   await fetch("/api/label", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mac, label }) });
+  load();
+});
+
+$("bw").addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b || b.disabled) return;
+  const v = +b.dataset.v;
+  if (!confirm(v ? `تغيير سرعة الشبكة كلها إلى ${v} ميجا؟` : "إلغاء حد السرعة؟")) return;
+  const btns = document.querySelectorAll("#bw button");
+  btns.forEach(x => x.disabled = true);
+  $("bwMsg").textContent = "جارٍ تعديل إعدادات الراوتر…";
+  try {
+    const r = await fetch("/api/bandwidth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mbps: v }) });
+    const j = await r.json().catch(() => ({}));
+    $("bwMsg").textContent = r.ok ? "تم حفظ السرعة في الراوتر." : (j.error || "ما زبط تغيير السرعة.");
+  } catch (err) {
+    $("bwMsg").textContent = "تعذّر الاتصال بالسكربت.";
+  }
+  btns.forEach(x => x.disabled = false);
   load();
 });
 

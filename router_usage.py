@@ -72,6 +72,8 @@ class RouterHTTPError(Exception):
 
 
 # /cgi action codes, from the router's js/lib.js
+ACT_GET = 1  # get one object
+ACT_SET = 2  # set one object
 ACT_GL = 5   # get list
 ACT_CGI = 8  # run a cgi command
 
@@ -144,12 +146,15 @@ class Router:
             for path, status, body in self.trace:
                 f.write(f"===== {status} {path} =====\n{body[:4000]}\n\n")
 
-    def cgi(self, action, oid):
+    def cgi(self, action, oid, attrs=None):
         """Call the /cgi API used by newer firmware (same request the web UI's $.act/$.exe sends).
 
+        `attrs` are the values to write for ACT_SET.
         Returns a list of {attr: value} dicts, one per returned instance.
         """
-        body = f"[{oid}#0,0,0,0,0,0#0,0,0,0,0,0]0,0\r\n"
+        attrs = attrs or {}
+        body = f"[{oid}#0,0,0,0,0,0#0,0,0,0,0,0]0,{len(attrs)}\r\n"
+        body += "".join(f"{k}={v}\r\n" for k, v in attrs.items())
         text = self._get(f"/cgi?{action}", referer=self.base + "/", data=body)
         if "pcPassword" in text and "forbidAdminLogin" in text:
             self._check_login_page(text)
@@ -341,6 +346,97 @@ def read_router(router):
         return stats, names
     finally:
         router.logout()
+
+
+# ---------------------------------------------------------------- bandwidth limit
+
+ROUTER_LOCK = threading.Lock()  # the router allows one admin session at a time
+BW_OIDS = ["QOS_CFG", "QOS", "QOS_GLOBAL_CFG", "QOS_BW_CFG", "BW_CTRL_CFG", "BANDWIDTH_CTRL_CFG"]
+
+
+def _bw_keys(entry):
+    """Return the (upload, download, enable) attribute names of a bandwidth settings object."""
+    up = down = enable = None
+    for k in entry:
+        low = k.lower()
+        if "min" in low or "max" in low:
+            continue  # per-rule limits, not the total bandwidth
+        if enable is None and "enable" in low:
+            enable = k
+        elif any(w in low for w in ("band", "bw", "rate", "width")):
+            if up is None and ("up" in low or "egress" in low):
+                up = k
+            elif down is None and ("down" in low or "dn" in low or "ingress" in low):
+                down = k
+    return up, down, enable
+
+
+def _bw_oids(router):
+    # The router lists its object names in /js/oid_str.js; try the bandwidth ones from it too
+    names = list(BW_OIDS)
+    try:
+        js = router._get("/js/oid_str.js", referer=router.base + "/")
+        for n in re.findall(r"\b[A-Z0-9_]*(?:QOS|BW_|BANDWIDTH)[A-Z0-9_]*\b", js):
+            if n not in names:
+                names.append(n)
+    except Exception:
+        pass
+    return names
+
+
+def _set_bw_cgi(router, kbps):
+    for oid in _bw_oids(router):
+        try:
+            items = router.cgi(ACT_GET, oid)
+        except RouterHTTPError as e:
+            if "HTTP 404" in str(e):
+                raise
+            continue  # the router doesn't have this object
+        if not items:
+            continue
+        up, down, enable = _bw_keys(items[0])
+        if not (up and down):
+            continue
+        attrs = {}
+        if enable:
+            attrs[enable] = "0" if kbps is None else "1"
+        if kbps is not None:
+            attrs[up] = attrs[down] = str(kbps)
+        router.cgi(ACT_SET, oid, attrs)
+        after = router.cgi(ACT_GET, oid)
+        if kbps is not None and (not after or after[0].get(up) != str(kbps) or after[0].get(down) != str(kbps)):
+            raise RouterHTTPError(f"router did not keep the new bandwidth in {oid}")
+        return
+    raise RouterHTTPError("bandwidth settings not found on this firmware")
+
+
+def _set_bw_pages(router, kbps):
+    # Older firmware: the Bandwidth Control page saves through its URL
+    value = kbps or 102400
+    router.page(f"QoSCfgRpm.htm?QoSCtrl={0 if kbps is None else 1}&userWanType=1"
+                f"&up_bandWidth={value}&down_bandWidth={value}&Save=Save")
+
+
+def set_bandwidth(kbps):
+    """Set the router's total upload and download bandwidth to `kbps`, or turn the limit off with None."""
+    router = Router(ROUTER, USER, PASSWORD)
+    with ROUTER_LOCK:
+        router.login()
+        try:
+            try:
+                if router.mode == "cgi":
+                    try:
+                        return _set_bw_cgi(router, kbps)
+                    except RouterHTTPError as e:
+                        if "HTTP 404" not in str(e):
+                            raise
+                        router.mode = "pages"
+                return _set_bw_pages(router, kbps)
+            except RouterHTTPError:
+                router.dump_trace()
+                raise
+        finally:
+            router.logout()
 
 
 def _dump(name, html):
@@ -535,6 +631,7 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
                 "days": state.get("days", {}),
                 "hours": state.get("hours", {}),
                 "live": state.get("live", {}),
+                "bandwidth": state.get("bandwidth"),
                 "interval": self.interval,
                 "now": dt.datetime.now().isoformat(timespec="seconds"),
             }
@@ -543,6 +640,8 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
             self._send(404, "not found", "text/plain")
 
     def do_POST(self):
+        if self.path == "/api/bandwidth":
+            return self._bandwidth()
         # Rename a device: {"mac": "...", "label": "..."}; an empty label restores the router's name
         if self.path != "/api/label":
             return self._send(404, "not found", "text/plain")
@@ -562,6 +661,36 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
                 else:
                     state["devices"][m].pop("label", None)
             save(state)
+        self._send(200, "{}", "application/json")
+
+    def _bandwidth(self):
+        # Set the total speed: {"mbps": 1..5}, or 0 to turn the limit off
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            mbps = int(json.loads(self.rfile.read(min(length, 1000)))["mbps"])
+            if not 0 <= mbps <= 100:
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            return self._send(400, json.dumps({"error": "قيمة غير صحيحة"}), "application/json")
+        if not PASSWORD:
+            return self._send(500, json.dumps({"error": "لا توجد كلمة سر للراوتر في config.json"}, ensure_ascii=False), "application/json")
+        try:
+            set_bandwidth(mbps * 1024 if mbps else None)
+        except RouterBusy:
+            msg = "صفحة الراوتر مفتوحة في متصفح. اعمل Logout منها وجرّب مرة ثانية."
+            return self._send(409, json.dumps({"error": msg}, ensure_ascii=False), "application/json")
+        except BadPassword:
+            msg = "كلمة سر الراوتر في config.json غلط."
+            return self._send(401, json.dumps({"error": msg}, ensure_ascii=False), "application/json")
+        except (RouterHTTPError, urllib.error.URLError, OSError) as e:
+            print(f"Bandwidth change failed: {e}. Saved details to debug/trace.txt")
+            msg = "ما زبط تغيير السرعة. التفاصيل في debug/trace.txt"
+            return self._send(502, json.dumps({"error": msg}, ensure_ascii=False), "application/json")
+        with STATE_LOCK:
+            state = load()
+            state["bandwidth"] = mbps
+            save(state)
+        print(f"Bandwidth limit set to {f'{mbps} Mbps' if mbps else 'off'}")
         self._send(200, "{}", "application/json")
 
     def log_message(self, *args):
@@ -613,7 +742,8 @@ def run(interval, port, open_browser=False):
     while True:
         now = dt.datetime.now()
         try:
-            stats, names = read_router(router)
+            with ROUTER_LOCK:
+                stats, names = read_router(router)
             if not stats:
                 router.dump_trace()
                 print(f"[{now:%H:%M}] No devices found on the Statistics page. "
